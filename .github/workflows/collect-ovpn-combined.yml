@@ -53,21 +53,21 @@ jobs:
       - name: Deduplicate by IP
         run: python3 dedup_ovpn.py --input ovpn
 
-      - name: Commit and push deduplicated configs
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -f ovpn/
-          if git diff --cached --quiet; then
-            echo "No changes to commit"
-          else
-            git commit -m "Update deduplicated VPNGate .ovpn configs"
-            git push origin HEAD:configs/ovpn
-          fi
-
       - name: Upload .ovpn files
         uses: actions/upload-artifact@v4
         with:
           name: ovpn-files-combined
           path: ovpn/
           retention-days: 7
+
+      - name: Commit and push deduplicated configs
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A ovpn/
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+          else
+            git commit -m "Update deduplicated VPNGate .ovpn configs"
+            git push --force origin HEAD:configs/ovpn
+          fi
