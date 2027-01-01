@@ -1,5 +1,4 @@
-# Generated OpenVPN configs
-ovpn/
+# Generated OpenVPN configs (intermediate)
 ovpn_json/
 ovpn_curl/
 ovpn_all/
