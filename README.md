@@ -1,18 +1,39 @@
 # VPNGate-Server
 
-Collect `.ovpn` configuration files from the public VPNGate API.
+Collect `.ovpn` configuration files from VPNGate.
 
 ## Usage
+
+CSV (official VPNGate API, fetched by Python):
 
 ```bash
 python3 collect_ovpn.py
 ```
 
-The script fetches the VPNGate server list (CSV), decodes each server's
-Base64-encoded OpenVPN configuration and writes one `.ovpn` file per server
-into the `ovpn/` folder.
+JSON mirror API:
+
+```bash
+python3 collect_ovpn.py --source json
+```
+
+CSV fetched first by the operating system (curl), then parsed:
+
+```bash
+curl -fsSL -o vpngate.csv "http://www.vpngate.net/api/iphone"
+python3 collect_ovpn.py --input vpngate.csv
+```
+
+Output goes to `ovpn/` by default. Use `--output` to change it.
 
 ## Branches
 
-- `main` — collects `.ovpn` files using the official VPNGate CSV API.
-- `2n api` — collects the same `.ovpn` files using a mirrored JSON API.
+This branch (`unified`) keeps every collection method in one place. Each method
+has its own workflow file under `.github/workflows/` so they do not conflict:
+
+- `main` — official VPNGate CSV API on a GitHub-hosted Ubuntu runner.
+- `2n-api` — JSON mirror API on a GitHub-hosted Ubuntu runner.
+- `3rd-api` — official CSV API on a GitHub-hosted Ubuntu runner.
+- `4th-api` — official CSV API on a GitHub-hosted Ubuntu runner.
+- `5th-api` — official CSV API on a GitHub-hosted Linux (arm64) runner.
+- `6th-api` — official CSV API requested through the runner OS (curl) on a
+  GitHub-hosted Linux (arm64) runner.
