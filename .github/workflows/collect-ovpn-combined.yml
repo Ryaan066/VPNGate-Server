@@ -1,1 +1,241 @@
-PLACEHOLDER_WF
+name: VPNGate OVPN Pipeline
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [configs/ovpn]
+  schedule:
+    - cron: "*/10 * * * *"
+
+permissions:
+  contents: write
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: configs/ovpn
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Random stagger (10-15 min jitter)
+        run: sleep $((RANDOM % 301))
+      - name: Collect (CSV)
+        run: python3 collect_ovpn.py --output ovpn
+      - name: Collect (JSON mirror)
+        run: python3 collect_ovpn.py --source json --output ovpn_json
+        continue-on-error: true
+      - name: Fetch list (curl)
+        run: |
+          curl --retry 3 --retry-delay 5 -fsSL -o vpngate.csv "http://www.vpngate.net/api/iphone" || \
+          curl --retry 3 --retry-delay 5 -fsSL -o vpngate.csv "https://download.vpngate.jp/api/iphone/"
+        continue-on-error: true
+      - name: Collect (curl input)
+        if: hashFiles('vpngate.csv') != ''
+        run: python3 collect_ovpn.py --input vpngate.csv --output ovpn_curl
+        continue-on-error: true
+      - name: Merge
+        run: |
+          mkdir -p ovpn_all
+          cp ovpn/*.ovpn ovpn_all/ 2>/dev/null || true
+          cp ovpn_json/*.ovpn ovpn_all/ 2>/dev/null || true
+          cp ovpn_curl/*.ovpn ovpn_all/ 2>/dev/null || true
+          rm -rf ovpn ovpn_json ovpn_curl
+          mv ovpn_all ovpn
+      - name: Deduplicate by IP
+        run: python3 dedup_ovpn.py --input ovpn
+      - name: Upload deduped artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ovpn-deduped
+          path: ovpn/
+          retention-days: 3
+
+  prepare-healthcheck:
+    needs: collect
+    runs-on: ubuntu-latest
+    outputs:
+      chunks: ${{ steps.mk.outputs.chunks }}
+    steps:
+      - name: Download deduped
+        uses: actions/download-artifact@v4
+        with:
+          name: ovpn-deduped
+          path: ovpn
+      - name: Build chunk list
+        id: mk
+        run: |
+          python3 - <<'PY'
+          import json, os
+          chunks = [str(i) for i in range(20)]
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+              f.write('chunks=' + json.dumps(chunks) + '\n')
+          PY
+
+  healthcheck:
+    needs: prepare-healthcheck
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        chunk: ${{ fromJson(needs.prepare-healthcheck.outputs.chunks) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: configs/ovpn
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Install OpenVPN
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq openvpn
+      - name: Download deduped
+        uses: actions/download-artifact@v4
+        with:
+          name: ovpn-deduped
+          path: ovpn
+      - name: Run health check (chunk ${{ matrix.chunk }})
+        run: python3 healthcheck_ovpn.py --input ovpn --output passed --chunk ${{ matrix.chunk }} --total 20
+      - name: Upload chunk result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: healthcheck-chunk-${{ matrix.chunk }}
+          path: passed/
+          retention-days: 3
+          if-no-files-found: ignore
+
+  gather-healthcheck:
+    needs: healthcheck
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all healthcheck chunks
+        uses: actions/download-artifact@v4
+        with:
+          pattern: healthcheck-chunk-*
+          path: hc
+          merge-multiple: true
+      - name: Consolidate
+        run: |
+          mkdir -p ovpn-healthchecked
+          find hc -name '*.ovpn' -exec cp {} ovpn-healthchecked/ \;
+          echo "healthchecked count: $(ls ovpn-healthchecked/*.ovpn 2>/dev/null | wc -l)"
+      - name: Upload healthchecked artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ovpn-healthchecked
+          path: ovpn-healthchecked/
+          retention-days: 3
+
+  prepare-e2e:
+    needs: gather-healthcheck
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.mk.outputs.matrix }}
+    steps:
+      - name: Download healthchecked
+        uses: actions/download-artifact@v4
+        with:
+          name: ovpn-healthchecked
+          path: ovpn
+      - name: Build E2E matrix (10 x64 + 10 arm64)
+        id: mk
+        run: |
+          python3 - <<'PY'
+          import json, os
+          slots = []
+          for i in range(20):
+              runner = 'ubuntu-latest' if i < 10 else 'ubuntu-24.04-arm'
+              slots.append({'slot': i, 'runner': runner})
+          matrix = {'include': slots}
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+              f.write('matrix=' + json.dumps(matrix) + '\n')
+          PY
+
+  e2e:
+    needs: prepare-e2e
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix: ${{ fromJson(needs.prepare-e2e.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: configs/ovpn
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Install OpenVPN
+        run: |
+          if command -v apt-get >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq openvpn iputils-ping
+          fi
+      - name: Download healthchecked
+        uses: actions/download-artifact@v4
+        with:
+          name: ovpn-healthchecked
+          path: ovpn
+      - name: Run E2E tunnel test (slot ${{ matrix.slot }})
+        run: python3 e2e_ovpn.py --input ovpn --output passed --chunk ${{ matrix.slot }} --total 20
+      - name: Upload chunk result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-chunk-${{ matrix.slot }}
+          path: passed/
+          retention-days: 3
+          if-no-files-found: ignore
+
+  gather-e2e:
+    needs: e2e
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all E2E chunks
+        uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-chunk-*
+          path: ec
+          merge-multiple: true
+      - name: Consolidate
+        run: |
+          mkdir -p ovpn-e2e-passed
+          find ec -name '*.ovpn' -exec cp {} ovpn-e2e-passed/ \;
+          echo "e2e-passed count: $(ls ovpn-e2e-passed/*.ovpn 2>/dev/null | wc -l)"
+      - name: Upload E2E-passed artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ovpn-e2e-passed
+          path: ovpn-e2e-passed/
+          retention-days: 7
+
+  publish:
+    needs: gather-e2e
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: configs/ovpn
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Download E2E-passed configs
+        uses: actions/download-artifact@v4
+        with:
+          name: ovpn-e2e-passed
+          path: /tmp/ovpn-new
+      - name: Commit and push to configs/ovpn
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git rm -r --cached --ignore-unmatch ovpn
+          rm -rf ovpn
+          mkdir -p ovpn
+          cp /tmp/ovpn-new/*.ovpn ovpn/ 2>/dev/null || true
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+          else
+            git commit -m "Publish E2E-verified VPNGate .ovpn configs"
+            git push --force origin HEAD:configs/ovpn
+          fi
