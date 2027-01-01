@@ -1,18 +1,32 @@
 # VPNGate-Server
 
-Collect `.ovpn` configuration files from the public VPNGate API.
+Collect `.ovpn` configuration files from VPNGate.
 
 ## Usage
+
+CSV (official VPNGate API, fetched by Python):
 
 ```bash
 python3 collect_ovpn.py
 ```
 
-The script fetches the VPNGate server list (CSV), decodes each server's
-Base64-encoded OpenVPN configuration and writes one `.ovpn` file per server
-into the `ovpn/` folder.
+JSON mirror API:
 
-## Branches
+```bash
+python3 collect_ovpn.py --source json
+```
 
-- `main` — collects `.ovpn` files using the official VPNGate CSV API.
-- `2n api` — collects the same `.ovpn` files using a mirrored JSON API.
+CSV fetched first by the operating system (curl), then parsed:
+
+```bash
+curl -fsSL -o vpngate.csv "http://www.vpngate.net/api/iphone"
+python3 collect_ovpn.py --input vpngate.csv
+```
+
+Deduplicate by IP:
+
+```bash
+python3 dedup_ovpn.py --input ovpn
+```
+
+Output goes to `ovpn/` by default. Use `--output` to change it.

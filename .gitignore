@@ -1,4 +1,7 @@
 # Generated OpenVPN configs
 ovpn/
+ovpn_json/
+ovpn_curl/
+ovpn_all/
 __pycache__/
 *.pyc
