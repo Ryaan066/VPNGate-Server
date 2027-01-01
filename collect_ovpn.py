@@ -18,38 +18,41 @@ MIRROR_URLS = [
     "https://raw.githubusercontent.com/bagussatoto/Vpngate-Scraper-API/refs/heads/main/json/data.json",
 ]
 OUTPUT_DIR = "ovpn"
-TIMEOUT = 30
+TIMEOUT = 45
+RETRIES = 2
 
 
 def fetch_list():
     last_error = None
-    for url in API_URLS:
-        try:
-            request = urllib.request.Request(url, headers={"User-Agent": "VPNGate-Server/1.0"})
-            with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-                raw = response.read()
-            text = raw.decode("utf-8", errors="replace")
-            if "*vpn_servers" in text:
-                return text
-        except Exception as exc:
-            last_error = exc
-            continue
+    for _ in range(RETRIES):
+        for url in API_URLS:
+            try:
+                request = urllib.request.Request(url, headers={"User-Agent": "VPNGate-Server/1.0"})
+                with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+                    raw = response.read()
+                text = raw.decode("utf-8", errors="replace")
+                if "*vpn_servers" in text:
+                    return text
+            except Exception as exc:
+                last_error = exc
+                continue
     raise RuntimeError(f"Could not fetch VPNGate list: {last_error}")
 
 
 def fetch_mirror():
     last_error = None
-    for url in MIRROR_URLS:
-        try:
-            request = urllib.request.Request(url, headers={"User-Agent": "VPNGate-Server/1.0"})
-            with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-                raw = response.read()
-            data = json.loads(raw.decode("utf-8"))
-            if isinstance(data, list) and data:
-                return data, url
-        except Exception as exc:
-            last_error = exc
-            continue
+    for _ in range(RETRIES):
+        for url in MIRROR_URLS:
+            try:
+                request = urllib.request.Request(url, headers={"User-Agent": "VPNGate-Server/1.0"})
+                with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+                    raw = response.read()
+                data = json.loads(raw.decode("utf-8"))
+                if isinstance(data, list) and data:
+                    return data, url
+            except Exception as exc:
+                last_error = exc
+                continue
     raise RuntimeError(f"Could not fetch VPNGate mirror: {last_error}")
 
 
