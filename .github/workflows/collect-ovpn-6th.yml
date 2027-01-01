@@ -1,0 +1,36 @@
+name: Collect VPNGate OVPN (6th-api)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - unified
+  schedule:
+    - cron: "0 0 * * *"
+
+jobs:
+  collect:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Fetch VPNGate list using the runner operating system
+        run: |
+          curl -fsSL -o vpngate.csv "http://www.vpngate.net/api/iphone" || \
+          curl -fsSL -o vpngate.csv "https://download.vpngate.jp/api/iphone/"
+
+      - name: Collect .ovpn files from VPNGate
+        run: python3 collect_ovpn.py --input vpngate.csv
+
+      - name: Upload .ovpn files
+        uses: actions/upload-artifact@v4
+        with:
+          name: ovpn-files-6th
+          path: ovpn/
+          retention-days: 7
