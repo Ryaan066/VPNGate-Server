@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - unified
+      - Server-System
   schedule:
     - cron: "0 0 * * *"
 
