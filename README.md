@@ -1,4 +1,4 @@
-# VPNGate-Server
+# ServerSource
 
 Collect `.ovpn` configuration files from VPNGate.
 
@@ -27,13 +27,23 @@ Output goes to `ovpn/` by default. Use `--output` to change it.
 
 ## Branches
 
-This branch (`unified`) keeps every collection method in one place. Each method
-has its own workflow file under `.github/workflows/` so they do not conflict:
+- `Server-System` (default) — collector scripts and workflows.
+- `configs/ovpn` — published, health-checked and tunnel-tested `.ovpn` files.
 
-- `main` — official VPNGate CSV API on a GitHub-hosted Ubuntu runner.
-- `2n-api` — JSON mirror API on a GitHub-hosted Ubuntu runner.
-- `3rd-api` — official CSV API on a GitHub-hosted Ubuntu runner.
-- `4th-api` — official CSV API on a GitHub-hosted Ubuntu runner.
-- `5th-api` — official CSV API on a GitHub-hosted Linux (arm64) runner.
-- `6th-api` — official CSV API requested through the runner OS (curl) on a
-  GitHub-hosted Linux (arm64) runner.
+## Pipeline
+
+The `VPNGate OVPN Pipeline` workflow on `Server-System` runs every 10 minutes
+(with a 0-5 minute random delay). It collects `.ovpn` files with every method,
+removes duplicates by IP, runs health checks, runs tunnel tests, and publishes
+only the verified files to `configs/ovpn`.
+
+The `Server-System` branch also has six single-method collector workflows:
+
+- `collect-ovpn-main.yml` — official VPNGate CSV API on Ubuntu.
+- `collect-ovpn-2n.yml` — JSON mirror API on Ubuntu.
+- `collect-ovpn-3rd.yml` — official CSV API on Ubuntu.
+- `collect-ovpn-4th.yml` — official CSV API on Ubuntu.
+- `collect-ovpn-5th.yml` — official CSV API on arm64 Ubuntu.
+- `collect-ovpn-6th.yml` — CSV fetched by curl, then parsed, on arm64 Ubuntu.
+
+These six workflows upload artifacts only. They do not publish to `configs/ovpn`.
